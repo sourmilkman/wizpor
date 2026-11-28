@@ -20,13 +20,14 @@ class Prefs(ctx: Context) {
         get() = p.getBoolean("autoHide", true)
         set(v) = p.edit().putBoolean("autoHide", v).apply()
 
-    var bubbleX: Int
-        get() = p.getInt("bubbleX", -1)
-        set(v) = p.edit().putInt("bubbleX", v).apply()
+    /** Which screen edge the bubble sits on, and how far down (0..1). Survives rotation. */
+    var bubbleRight: Boolean
+        get() = p.getBoolean("bubbleRight", true)
+        set(v) = p.edit().putBoolean("bubbleRight", v).apply()
 
-    var bubbleY: Int
-        get() = p.getInt("bubbleY", -1)
-        set(v) = p.edit().putInt("bubbleY", v).apply()
+    var bubbleYFrac: Float
+        get() = p.getFloat("bubbleYFrac", 0.45f)
+        set(v) = p.edit().putFloat("bubbleYFrac", v).apply()
 
     var downloadId: Long
         get() = p.getLong("downloadId", -1L)

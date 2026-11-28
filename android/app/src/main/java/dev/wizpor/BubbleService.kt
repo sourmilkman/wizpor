@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
+import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.os.Build
 import android.os.Bundle
@@ -40,6 +41,7 @@ class BubbleService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
+        CrashLog.install(this)
         prefs = Prefs(this)
         wm = getSystemService(WindowManager::class.java)
         val size = (60 * resources.displayMetrics.density).toInt()
@@ -51,10 +53,8 @@ class BubbleService : AccessibilityService() {
             PixelFormat.TRANSLUCENT,
         ).apply {
             gravity = Gravity.TOP or Gravity.START
-            val dm = resources.displayMetrics
-            x = if (prefs.bubbleX >= 0) prefs.bubbleX else dm.widthPixels - size
-            y = if (prefs.bubbleY >= 0) prefs.bubbleY else (dm.heightPixels * 0.45f).toInt()
         }
+        placeFromPrefs()
         setupTouch()
         wm.addView(bubble, params)
         added = true
@@ -72,6 +72,31 @@ class BubbleService : AccessibilityService() {
 
     override fun onInterrupt() {}
 
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        // Screen size changed (rotation, fold): re-place so the bubble is never off-screen.
+        if (added) main.postDelayed({ placeFromPrefs(); runCatching { wm.updateViewLayout(bubble, params) } }, 300)
+    }
+
+    /** Position from the saved edge + height fraction, clamped to the current screen. */
+    private fun placeFromPrefs() {
+        val dm = resources.displayMetrics
+        params.x = if (prefs.bubbleRight) dm.widthPixels - params.width else 0
+        params.y = (prefs.bubbleYFrac * dm.heightPixels).toInt().coerceIn(0, maxOf(0, dm.heightPixels - params.height))
+    }
+
+    /** Called from the app's "Bring the bubble back" button. */
+    fun resetBubble() {
+        prefs.bubbleRight = true
+        prefs.bubbleYFrac = 0.45f
+        if (!added) return
+        placeFromPrefs()
+        runCatching { wm.updateViewLayout(bubble, params) }
+        setIdle()
+        shown = true
+        bubble.visibility = android.view.View.VISIBLE
+    }
+
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         main.removeCallbacks(visibilityCheck)
         main.postDelayed(visibilityCheck, 120)
@@ -81,7 +106,9 @@ class BubbleService : AccessibilityService() {
 
     fun updateVisibility() {
         if (!added) return
-        val show = busy || !prefs.autoHide || focusedEditable() != null
+        // Never let a bad window/node from another app crash the service.
+        val focused = try { focusedEditable() != null } catch (e: Exception) { false }
+        val show = busy || !prefs.autoHide || focused
         if (show != shown) {
             shown = show
             bubble.visibility = if (show) android.view.View.VISIBLE else android.view.View.GONE
@@ -128,11 +155,11 @@ class BubbleService : AccessibilityService() {
     }
 
     private fun snapToEdge() {
-        val w = resources.displayMetrics.widthPixels
-        params.x = if (params.x + params.width / 2 < w / 2) 0 else w - params.width
-        params.y = params.y.coerceIn(0, resources.displayMetrics.heightPixels - params.height)
+        val dm = resources.displayMetrics
+        prefs.bubbleRight = params.x + params.width / 2 >= dm.widthPixels / 2
+        prefs.bubbleYFrac = (params.y.toFloat() / dm.heightPixels).coerceIn(0f, 0.95f)
+        placeFromPrefs()
         wm.updateViewLayout(bubble, params)
-        prefs.bubbleX = params.x; prefs.bubbleY = params.y
     }
 
     private fun onLongPress() {

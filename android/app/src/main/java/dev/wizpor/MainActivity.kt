@@ -3,6 +3,8 @@ package dev.wizpor
 import android.Manifest
 import android.app.Activity
 import android.app.DownloadManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
@@ -34,6 +36,8 @@ class MainActivity : Activity() {
     private lateinit var modelButton: Button
     private lateinit var a11yStatus: TextView
     private lateinit var batteryStatus: TextView
+    private lateinit var banner: TextView
+    private lateinit var crashText: TextView
     @Volatile private var extracting = false
     @Volatile private var extractProgress = 0f
     private var extractError: String? = null
@@ -42,6 +46,7 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashLog.install(this)
         prefs = Prefs(this)
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -50,6 +55,13 @@ class MainActivity : Activity() {
         }
         col.addView(text("wizpor", 28f, bold = true))
         col.addView(text("Version ${BuildConfig.VERSION_NAME} · on-device voice typing", 13f, muted = true))
+        banner = text("", 15f, bold = true).apply {
+            setTextColor(Color.WHITE)
+            setBackgroundColor(Color.rgb(185, 28, 28))
+            val p = (12 * dp).toInt(); setPadding(p, p, p, p)
+            visibility = View.GONE
+        }
+        col.addView(banner)
 
         col.addView(header("1. Microphone"))
         micStatus = text("", 15f).also { col.addView(it) }
@@ -73,12 +85,19 @@ class MainActivity : Activity() {
         col.addView(button("Open App info") {
             startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
         })
+        col.addView(button("Bring the bubble back (reset position)") {
+            val svc = BubbleService.instance
+            if (svc == null) toast("The bubble isn't running. Turn it on in Accessibility (step 3).")
+            else { svc.resetBubble(); toast("Bubble moved to the right edge") }
+        })
 
         col.addView(header("4. Keep it running"))
         batteryStatus = text("", 15f).also { col.addView(it) }
         col.addView(button("Allow background running") {
             startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
         })
+        col.addView(text("Samsung also: Settings → Battery → Background usage limits → Never sleeping apps → add wizpor.",
+            14f, muted = true))
 
         col.addView(header("Try it"))
         col.addView(text("Tap the box, then tap the floating bubble, speak, and tap it again. " +
@@ -117,6 +136,16 @@ class MainActivity : Activity() {
             Toast.makeText(this, "Saved", Toast.LENGTH_SHORT).show()
         })
 
+        col.addView(header("Diagnostics"))
+        crashText = text("", 12f, muted = true).apply { typeface = Typeface.MONOSPACE }
+        col.addView(crashText)
+        col.addView(button("Copy diagnostics (to send to Claude)") {
+            getSystemService(ClipboardManager::class.java)
+                .setPrimaryClip(ClipData.newPlainText("wizpor diagnostics", diagnostics()))
+            toast("Copied")
+        })
+        col.addView(button("Clear crash log") { CrashLog.clear(this); refresh() })
+
         setContentView(ScrollView(this).apply { addView(col); isFillViewport = true })
     }
 
@@ -146,9 +175,35 @@ class MainActivity : Activity() {
         return enabled.split(':').any { it.startsWith("$packageName/") }
     }
 
+    private fun bubbleState(): String = when {
+        !a11yEnabled() -> "off"
+        BubbleService.instance == null -> "stuck"
+        else -> "on"
+    }
+
+    private fun diagnostics(): String = buildString {
+        appendLine("wizpor ${BuildConfig.VERSION_NAME}, Android ${android.os.Build.VERSION.RELEASE}, ${android.os.Build.MODEL}")
+        appendLine("mic=${hasMic()} bubble=${bubbleState()} model=${ModelManager.isReady(this@MainActivity)} " +
+            "micService=${MicService.running} autoHide=${prefs.autoHide} " +
+            "battery=${getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(packageName)}")
+        appendLine(CrashLog.read(this@MainActivity) ?: "No crashes recorded.")
+    }
+
+    private fun toast(msg: String) = Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+
     private fun refresh() {
         micStatus.text = if (hasMic()) "✓ Allowed" else "✗ Not allowed yet"
-        a11yStatus.text = if (a11yEnabled()) "✓ Bubble is on" else "✗ Bubble is off"
+        val state = bubbleState()
+        a11yStatus.text = when (state) {
+            "on" -> "✓ Bubble is on"
+            "stuck" -> "⚠ Switched on but not running. Turn wizpor off and on again in Accessibility."
+            else -> "✗ Bubble is off"
+        }
+        banner.visibility = if (state == "on") View.GONE else View.VISIBLE
+        banner.text = if (state == "stuck") "The bubble has stopped. Open Accessibility settings, then turn wizpor off and on again (step 3)."
+        else "The bubble is switched off. Android or Samsung may have turned it off. Turn it back on in step 3."
+        val crash = CrashLog.read(this)
+        crashText.text = if (crash == null) "No crashes recorded." else "Last crash:\n" + crash.takeLast(1500)
         val pm = getSystemService(PowerManager::class.java)
         batteryStatus.text = if (pm.isIgnoringBatteryOptimizations(packageName)) "✓ Allowed"
         else "Recommended, so Samsung doesn't close the bubble"
