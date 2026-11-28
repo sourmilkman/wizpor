@@ -17,4 +17,4 @@
   - Mic: MicService FGS (type microphone) started from MainActivity while visible; bubble shows error if Android silences mic.
   - Build: GitHub Actions (.github/workflows/android.yml) → GitHub Release APK; fixed committed keystore so updates install over the top.
   - Status: v0.1.0 build1 WORKING on user phone over Claude app (confirmed 2026-11-22). Background mic via FGS works.
-  - 2026-11-28: user reported bubble disappeared. Shipped 0.1.1 (build 2): rotation-safe position, crash log + "Copy diagnostics", bubble-off banner, reset button. Root cause not yet confirmed.
+  - 2026-11-28: user reported bubble disappeared. Shipped 0.1.1 (build 2): rotation-safe position, crash log + "Copy diagnostics", bubble-off banner, reset button. User confirmed 0.1.1 working much better (2026-11-28). Exact root cause unconfirmed.
